@@ -15,19 +15,18 @@ jobs:
   build:
     name: Sync fork with upstream
     permissions:
-      contents: read
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: master
           fetch-depth: 0
-          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           version: '0.13.10'
           enable-cache: false
-      - name: Merge upstream
+      - name: Merge and push upstream
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -40,8 +39,4 @@ jobs:
             git add uv.lock
             git commit --no-edit
           fi
-      - name: Push synced branch
-        env:
-          # Workflow changes require the repository's workflow-scoped token.
-          GH_TOKEN: ${{ secrets.WORKFLOW_TOKEN }}
-        run: git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:master
+          git push origin HEAD:master
