@@ -15,7 +15,7 @@ jobs:
   build:
     name: Sync fork with upstream
     permissions:
-      contents: write  # Push the synced master branch.
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -40,7 +40,15 @@ jobs:
             git add uv.lock
             git commit --no-edit
           fi
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ secrets.AUTO_REBASE_PUSHER_CLIENT_ID }}
+          private-key: ${{ secrets.AUTO_REBASE_PUSHER_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
       - name: Push synced branch
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:master
