@@ -11,6 +11,7 @@ from ..networking.exceptions import HTTPError
 from ..utils import (
     ExtractorError,
     clean_html,
+    determine_ext,
     dict_get,
     filter_dict,
     float_or_none,
@@ -29,6 +30,7 @@ from ..utils import (
     unified_timestamp,
     unsmuggle_url,
     update_url_query,
+    url_basename,
     url_or_none,
     urljoin,
     xpath_text,
@@ -272,7 +274,7 @@ class TwitterCardIE(InfoExtractor):
 
 class TwitterIE(TwitterBaseIE):
     IE_NAME = 'twitter'
-    _VALID_URL = TwitterBaseIE._BASE_REGEX + r'(?:(?:i/web|[^/]+)/status|statuses)/(?P<id>\d+)(?:/(?:video|photo)/(?P<index>\d+))?'
+    _VALID_URL = TwitterBaseIE._BASE_REGEX + r'(?:(?:i/web|[^/]+)/status|statuses)/(?P<id>\d+)(?:/(?P<media_type>video|photo)/(?P<index>\d+))?'
 
     _TESTS = [{
         'url': 'https://twitter.com/freethenipple/status/643211948184596480',
@@ -1200,7 +1202,7 @@ class TwitterIE(TwitterBaseIE):
         return traverse_obj(status, 'retweeted_status', None, expected_type=dict) or {}
 
     def _real_extract(self, url):
-        twid, selected_index = self._match_valid_url(url).group('id', 'index')
+        twid, media_type, selected_index = self._match_valid_url(url).group('id', 'media_type', 'index')
         status = self._extract_status(twid)
 
         title = description = traverse_obj(
@@ -1336,8 +1338,29 @@ class TwitterIE(TwitterBaseIE):
         videos = traverse_obj(status, (
             (None, 'quoted_status'), 'extended_entities', 'media', lambda _, m: m['type'] != 'photo', {dict}))
 
-        if self._yes_playlist(twid, selected_index, video_label='URL-specified video number'):
+        def extract_photos():
+            for media in traverse_obj(status, (
+                (None, 'quoted_status'), 'extended_entities', 'media',
+                lambda i, m: m['type'] == 'photo' and (media_type != 'photo' or i == int(selected_index) - 1),
+                {dict})):
+                photo_url = traverse_obj(media, 'media_url_https', 'media_url', expected_type=url_or_none)
+                if not photo_url:
+                    continue
+                yield {
+                    'id': f'{twid}-photo-{url_basename(photo_url).rsplit(".", 1)[0]}',
+                    'url': update_url_query(photo_url, {'name': 'orig'}),
+                    'ext': determine_ext(photo_url, 'jpg'),
+                    'vcodec': 'none',
+                }
+
+        if media_type == 'photo':
+            selected_entries = tuple(extract_photos())
+            if not selected_entries:
+                raise ExtractorError(f'Photo #{selected_index} is unavailable', expected=True)
+        elif self._yes_playlist(twid, selected_index, video_label='URL-specified video number'):
             selected_entries = (*map(extract_from_video_info, videos), *extract_from_card_info(status.get('card')))
+            if not selected_entries:
+                selected_entries = tuple(extract_photos())
         else:
             desired_obj = traverse_obj(status, (
                 (None, 'quoted_status'), 'extended_entities', 'media', int(selected_index) - 1, {dict}), get_all=False)
@@ -1367,7 +1390,8 @@ class TwitterIE(TwitterBaseIE):
 
             return self.url_result(expanded_url, display_id=twid, **info)
 
-        entries[0]['_old_archive_ids'] = [make_archive_id(self, twid)]
+        if entries[0].get('vcodec') != 'none':
+            entries[0]['_old_archive_ids'] = [make_archive_id(self, twid)]
 
         if len(entries) == 1:
             return entries[0]
