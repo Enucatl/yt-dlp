@@ -1342,7 +1342,7 @@ class TwitterIE(TwitterBaseIE):
             for media in traverse_obj(status, (
                 (None, 'quoted_status'), 'extended_entities', 'media',
                 lambda i, m: m['type'] == 'photo' and (media_type != 'photo' or i == int(selected_index) - 1),
-                {dict})):
+                    {dict})):
                 photo_url = traverse_obj(media, 'media_url_https', 'media_url', expected_type=url_or_none)
                 if not photo_url:
                     continue
